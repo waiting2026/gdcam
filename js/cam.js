@@ -71,17 +71,11 @@ G.css(`
 `);
 
 /* ---------- 欄位編輯（相機和首頁共用） ---------- */
-const FK=[['company','公司名稱'],['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['_t','時間'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
+const FK=[['company','公司／LOGO'],['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['_t','時間'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
 G.fieldKeys=()=>[...FK,...(G.S.wm.custom||[]).map(c=>[c.id,c.label])];
-G.fieldVal=k=>{const F=G.S.F;if(k==='company')return G.comp(G.cur()?.cid)?.name||'';if(k==='_t')return G.tmText(F.tm);if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
+G.fieldVal=k=>{const F=G.S.F;if(k==='company'){const c=G.comp(G.cur()?.cid);return c?(c.name||'')+(c.logo?'（有 LOGO）':''):''}if(k==='_t')return G.tmText(F.tm);if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
 G.editField=async k=>{const F=G.S.F,lab=Object.fromEntries(G.fieldKeys())[k];
-  if(k==='company'){const P=G.cur(),c=G.comp(P?.cid);if(!P||!c)return false;const others=G.S.companies.filter(x=>x.id!==c.id).map(x=>x.name);
-    const v=await G.input('公司名稱（浮水印上那行）',{value:c.name,list:others,clear:false});if(v==null)return false;if(!v){G.toast('公司名稱不能空白');return false}
-    const ex=G.S.companies.find(x=>x.name===v);if(ex){P.cid=ex.id;c.name===v||G.toast('這個案場改用「'+v+'」')}else{c.name=v;G.toast('公司名稱已改成「'+v+'」')}
-    const nc=G.comp(P.cid);G.save();G.emit('fields');
-    const ps=(await G.photos()).filter(p=>p.pid===P.id&&(p.f.company!==nc.name||p.f.logo!==nc.logo));
-    if(ps.length&&await G.ask('這個案場有 '+ps.length+' 張舊照片，要一起改成「'+nc.name+'」嗎？','一起改')){for(const p of ps){p.f.company=nc.name;p.f.logo=nc.logo;p.v=(p.v||0)+1;await G.db.put('p',p)}G.toast('已更新 '+ps.length+' 張')}
-    return true}
+  if(k==='company')return G.editCompany();
   if(k==='_t'){const tm=F.tm||{};const r=await G.pickTime({title:'浮水印時間',cam:1,t:tm.date?G.applyDT(Date.now(),tm.date,tm.time):Date.now(),keepTime:!tm.time});if(r==null)return false;
     if(r==='now'||(!r.date&&!r.time))delete F.tm;else F.tm=r;G.save();G.emit('fields');G.toast(F.tm?'之後拍的照片都用指定時間':'已改回現在時間');return true}
   if(k==='cat'){const c=await G.pick('類別',G.CATS.map(x=>[x,x]),F.cat);if(c==null)return false;F.cat=c;
@@ -92,6 +86,26 @@ G.editField=async k=>{const F=G.S.F,lab=Object.fromEntries(G.fieldKeys())[k];
   if(k.startsWith('c_')){F.custom=F.custom||{};F.custom[k]=v;if(v){G.S.lists[k]=[v,...(G.S.lists[k]||[]).filter(x=>x!==v)].slice(0,20)}}else F[k]=v;
   if(k==='loc')F.locManual=1;
   G.save();G.emit('fields');return true};
+
+/* ---------- 公司名稱＋LOGO（首頁、相機直接改） ---------- */
+const LS='width:96px;height:96px;border-radius:12px;border:1.5px dashed var(--line);display:grid;place-items:center;overflow:hidden;background:#fff;color:#888;font-weight:700;flex:none';
+G.editCompany=()=>new Promise(res=>{const P=G.cur(),c=G.comp(P?.cid);if(!P||!c)return res(false);let logo=c.logo||'',done=false;
+  const others=G.S.companies.filter(x=>x.id!==c.id);
+  const o=G.sheet('<h3>浮水印的公司和 LOGO</h3><label class="l">公司名稱</label><input type="text" id="ecn" value="'+esc(c.name)+'">'+
+    '<label class="l">LOGO</label><div class="row" style="gap:12px;align-items:center"><div id="ecl" style="'+LS+'"></div><div style="flex:1;display:grid;gap:8px"><button class="btn line" type="button" data-a="up">換 LOGO 圖片</button><button class="btn line" type="button" data-a="rm">拿掉 LOGO</button></div></div>'+
+    (others.length?'<label class="l">或改用其他公司</label><div class="recent" style="flex-wrap:wrap">'+others.map(x=>'<button type="button" data-c="'+x.id+'">'+esc(x.name)+'</button>').join('')+'</div>':'')+
+    '<div class="g2" style="margin-top:16px"><button class="btn line" type="button" data-a="0">取消</button><button class="btn pri" type="button" data-a="1">好</button></div>',{onClose:()=>fin(false)});
+  function fin(v){if(done)return;done=true;o.remove();res(v)}
+  const show=()=>o.querySelector('#ecl').innerHTML=logo?'<img src="'+logo+'" style="width:100%;height:100%;object-fit:contain">':'沒有';show();
+  o.querySelector('[data-a=up]').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{const f=i.files[0];if(!f)return;try{const im=await G.blobImg(f);const s=Math.min(1,320/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*s);cv.height=Math.round(im.height*s);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);logo=cv.toDataURL('image/png');show()}catch(e){G.toast('這張圖讀不到，換一張試試')}};i.click()};
+  o.querySelector('[data-a=rm]').onclick=()=>{logo='';show()};
+  o.querySelector('[data-a="0"]').onclick=()=>fin(false);
+  const after=async()=>{const nc=G.comp(P.cid);G.save();G.emit('fields');G.emit('logo');
+    const ps=(await G.photos()).filter(p=>p.pid===P.id&&(p.f.company!==nc.name||(p.f.logo||'')!==(nc.logo||'')));
+    if(ps.length&&await G.ask('這個案場有 '+ps.length+' 張舊照片，要一起換成新的公司名稱和 LOGO 嗎？','一起換')){for(const p of ps){p.f.company=nc.name;p.f.logo=nc.logo;p.v=(p.v||0)+1;await G.db.put('p',p)}G.emit('logo');G.toast('已更新 '+ps.length+' 張')}};
+  o.querySelectorAll('[data-c]').forEach(b=>b.onclick=async()=>{P.cid=b.dataset.c;fin(true);G.toast('這個案場改用「'+G.comp(P.cid).name+'」');await after()});
+  o.querySelector('[data-a="1"]').onclick=async()=>{const n=o.querySelector('#ecn').value.trim();if(!n){G.toast('公司名稱不能空白');return}
+    c.name=n;c.logo=logo;fin(true);G.toast('已儲存');await after()}});
 
 /* ---------- 浮水印時間 ---------- */
 const pad=n=>String(n).padStart(2,'0');
