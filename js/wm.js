@@ -108,7 +108,7 @@ G.paint=(c,im,p,max=1600,opt={})=>{
   c.width=side?dh:dw;c.height=side?dw:dh;const g=c.getContext('2d');
   g.save();g.translate(c.width/2,c.height/2);g.rotate(rot*Math.PI/180);g.drawImage(im,sx,sy,sw,sh,-dw/2,-dh/2,dw,dh);g.restore();
   if(!opt.noMarks)G.drawMarks(g,p.marks,c.width,c.height);
-  c.wmRect=null;if(!opt.noWM&&p.f)c.wmRect=G.drawWM(g,c.width,c.height,p.f,p.t||Date.now(),opt.wm||p.wm||G.S.wm);
+  c.wmRect=null;if(!opt.noWM&&!p.nowm&&p.f)c.wmRect=G.drawWM(g,c.width,c.height,p.f,p.t||Date.now(),opt.wm||p.wm||G.S.wm);
   return c};
 G.renderPhoto=async(p,max=1600,opt={})=>G.paint(document.createElement('canvas'),await G.imgOf(p),p,max,opt);
 /* 照片輸出成 JPEG Blob（含浮水印） */

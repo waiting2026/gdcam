@@ -29,8 +29,8 @@ G.css(`
 .pv2 .vb canvas{max-width:100%;max-height:100%;display:block}
 .pv2 .info{padding:6px 14px;font-size:14px;color:rgba(255,255,255,.8);max-height:22vh;overflow:auto}
 .pv2 .info b{color:#fff}
-.pv2 .vf{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
-.pv2 .vf button.k{flex-direction:column;gap:2px;font-size:13px;min-height:58px}
+.pv2 .vf{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+.pv2 .vf button.k{flex-direction:column;gap:2px;font-size:13px;min-height:58px;padding:6px 2px;white-space:nowrap}
 .pv2 .vf svg{width:22px;height:22px}
 .pv2 .tools{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;scrollbar-width:none}
 .pv2 .tool{flex:none;background:rgba(255,255,255,.12);color:#fff;border:2px solid transparent;border-radius:12px;min-height:46px;padding:6px 12px;font-size:15px;font-weight:700;cursor:pointer}
@@ -47,10 +47,11 @@ async function filtered(){const all=await G.photos();return all.filter(p=>(st.pr
 
 G.page('album',async(el,arg)=>{
   if(arg&&arg.sub)st.sub=arg.sub;
-  el.innerHTML=`<div class="ab"><div class="row sb"><h2>相簿</h2><button class="chip" id="aTool">整理</button></div>
+  el.innerHTML=`<div class="ab"><div class="row sb"><h2>相簿</h2><div class="row" style="gap:6px"><button class="chip" id="aAdd">＋ 從手機加入</button><button class="chip" id="aTool">整理</button></div></div>
     <div class="seg tb" id="aSub"><button data-s="p">照片</button><button data-s="v">影片</button><button data-s="d">文件</button></div><div id="aBody"></div></div>`;
   el.querySelectorAll('#aSub button').forEach(b=>{b.classList.toggle('on',b.dataset.s===st.sub);b.onclick=()=>{st.sub=b.dataset.s;SEL.clear();st.sel=false;G.refresh()}});
   el.querySelector('#aTool').onclick=tidy;
+  el.querySelector('#aAdd').onclick=()=>{if(st.sub==='v'&&G.video)return G.video.import();if(st.sub==='d'&&G.scan)return G.scan.open();G.fromPhone()};
   const body=el.querySelector('#aBody');document.querySelector('.selbar')?.remove();
   if(st.sub==='v'){return G.video?G.video.renderList(body):body.innerHTML='<div class="empty">載入中…</div>'}
   if(st.sub==='d'){return G.scan?G.scan.renderList(body):body.innerHTML='<div class="empty">載入中…</div>'}
@@ -130,7 +131,7 @@ async function view(id,ids){
       '<div class="info"><b>'+G.fD(p.t)+' '+G.fTime(p.t)+'</b>　'+esc(pname(p.pid))+'<br>'+esc([p.f.building,p.f.area,p.f.item,p.f.work].filter(Boolean).join('・'))+(p.f.note?'<br>備註：'+esc(p.f.note):'')+
       (p.f.cat==='缺失'?'<br><span class="pill '+(grp.some(x=>x.f.stage==='改善後')?'ok':'red')+'">缺失・'+esc(p.f.stage||'改善前')+'</span>　同一缺失共 '+grp.length+' 張':'')+'</div>'+
       '<div class="vf">'+[['mark',IC.edit,'標註'],['data',IC.edit,'改資料'],['rot','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></svg>','旋轉'],['crop','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 2v16h16M2 6h16v16"/></svg>','裁切'],
-        ['share',IC.share,'分享'],['raw',IC.img,'原圖'],[p.f.cat==='缺失'?'fix':'cat',IC.cam,p.f.cat==='缺失'?'拍改善後':'設為缺失'],['del',IC.trash,'刪除']].map(b=>'<button class="k" data-a="'+b[0]+'">'+b[1]+b[2]+'</button>').join('')+'</div>';
+        ['share',IC.share,'分享'],['raw',IC.img,'存原圖'],['wmt',IC.img,p.nowm?'加浮水印':'拿掉浮水印'],[p.f.cat==='缺失'?'fix':'cat',IC.cam,p.f.cat==='缺失'?'拍改善後':'設為缺失'],['del',IC.trash,'刪除']].map(b=>'<button class="k" data-a="'+b[0]+'">'+b[1]+b[2]+'</button>').join('')+'</div>';
     const c=v.querySelector('canvas');await G.renderPhoto(p,2000).then(r=>{c.width=r.width;c.height=r.height;c.getContext('2d').drawImage(r,0,0)});
     /* 左右滑 */
     let sx=null;const vb=v.querySelector('.vb');vb.onpointerdown=e=>{sx=e.clientX};vb.onpointerup=e=>{if(sx!=null&&Math.abs(e.clientX-sx)>60)go(e.clientX<sx?1:-1);sx=null};
@@ -138,6 +139,7 @@ async function view(id,ids){
       if(a==='x')return close();if(a==='prev')return go(-1);if(a==='next')return go(1);
       if(a==='mark'){if(await annotate(p))draw();return}
       if(a==='data'){if(await editData([p]))draw();return}
+      if(a==='wmt'){p.nowm=p.nowm?0:1;p.v=(p.v||0)+1;await G.db.put('p',p);G.toast(p.nowm?'這張不顯示浮水印':'已加上浮水印');return draw()}
       if(a==='rot'){p.rot=((p.rot||0)+90)%360;p.marks=[];p.v=(p.v||0)+1;await G.db.put('p',p);if((await G.photos()).length)draw();return}
       if(a==='crop'){const r=await G.pick('裁切比例',[['','原始（不裁）'],['4:3','4:3'],['3:4','3:4'],['1:1','1:1'],['16:9','16:9'],['9:16','9:16']]);if(r==null)return;
         if(!r)p.crop=null;else{const [a1,b1]=r.split(':').map(Number);const side=(p.rot||0)%180!==0;let R=a1/b1;if(side)R=1/R;const im=await G.imgOf(p),IW=im.naturalWidth,IH=im.naturalHeight;let w=IW,h=IW/R;if(h>IH){h=IH;w=IH*R}p.crop={x:(IW-w)/2/IW,y:(IH-h)/2/IH,w:w/IW,h:h/IH}}

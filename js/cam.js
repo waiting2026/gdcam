@@ -38,6 +38,10 @@ G.css(`
 .cam .shut:active{transform:scale(.94)}
 .cam .shut.v{background:#d92d20}
 .cam .shut.rec{background:#d92d20;border-radius:22px;box-shadow:inset 0 0 0 16px #000}
+.cam .lw{display:flex;align-items:center;gap:10px}
+.cam .imp{background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:12px;width:58px;height:58px;font-size:12px;font-weight:800;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer}
+.cam .imp svg{width:20px;height:20px}
+.cam.land .lw{flex-direction:column}
 .cam .md{display:flex;justify-content:flex-end;gap:6px}
 .cam .md button{white-space:nowrap;background:none;border:none;color:rgba(255,255,255,.6);font-weight:900;font-size:16px;padding:8px 6px;cursor:pointer}
 .cam .md button.on{color:var(--acc)}
@@ -102,10 +106,14 @@ G.newPhoto=async(blob,w,h,t,extra={})=>{const f=G.fieldsNow();Object.assign(f,ex
   const p={id:G.uid(),t,pid:f.pid,blob,w,h,f,wm:JSON.parse(JSON.stringify(G.S.wm)),marks:[],rot:0,v:0,grp};
   await G.db.put('p',p);return p};
 /* 相簿照片批次加浮水印 */
-G.importPhotos=async files=>{files=[...files].filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|webp)$/i.test(f.name));if(!files.length)return 0;
-  const [max,q]=G.QUAL[G.S.cam.quality]||G.QUAL.std;G.remember(G.S.F);let n=0,bad=0;
-  for(const file of files){G.busy('照片加浮水印中 '+(n+1)+'／'+files.length);try{const t=(await G.exifTime(file))||file.lastModified||Date.now();const b=await G.shrink(file,max,q);const im=await G.blobImg(b);await G.newPhoto(b,im.width,im.height,t);n++}catch(e){bad++}}
-  G.busy(false);G.toast('已加浮水印 '+n+' 張'+(bad?'，'+bad+' 張讀不到':''));return n};
+G.importPhotos=async(files,opt={})=>{files=[...files].filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|webp)$/i.test(f.name));if(!files.length)return 0;
+  const [max,q]=G.QUAL[G.S.cam.quality]||G.QUAL.std;G.remember(G.S.F);let n=0,bad=0;const nowm=!!opt.nowm;
+  for(const file of files){G.busy((nowm?'加入照片中 ':'照片加浮水印中 ')+(n+1)+'／'+files.length);try{const t=(await G.exifTime(file))||file.lastModified||Date.now();const b=await G.shrink(file,max,q);const im=await G.blobImg(b);const p=await G.newPhoto(b,im.width,im.height,t);if(nowm){p.nowm=1;await G.db.put('p',p)}G.lastImported=p;n++}catch(e){bad++}}
+  G.busy(false);G.toast((nowm?'已加入 ':'已加浮水印 ')+n+' 張'+(bad?'，'+bad+' 張讀不到':''));return n};
+/* 從手機相簿加入：選照片 → 問要不要加浮水印 */
+G.fromPhone=cb=>pickFiles(async fs=>{if(!fs.length)return;
+  const v=await G.pick('已選 '+fs.length+' 張，要加浮水印嗎？',[['wm','加浮水印（用目前案場的資料）'],['raw','不加，照原樣放進來']],'wm');if(!v)return;
+  const n=await G.importPhotos(fs,{nowm:v==='raw'});if(cb)cb(n);else G.refresh()});
 
 /* =====================================================================
    相機
@@ -133,7 +141,7 @@ async function open(opt={}){
     </div>
     <div class="mid"><div class="stage"><div class="vf"><video playsinline muted autoplay></video><canvas class="o o1"></canvas><canvas class="o o2"></canvas><div class="flash"></div><div class="lv hide"></div><div class="rect">● 00:00</div></div><div class="msg">相機開啟中…</div></div></div>
     <div class="bot"><div class="zm"></div><div class="fs"></div>
-      <div class="sr"><div class="last" data-a="last"></div><button class="shut" data-a="shut" aria-label="拍照"></button><div class="md"><button data-m="photo">照片</button><button data-m="video">錄影</button></div></div></div>`;
+      <div class="sr"><div class="lw"><div class="last" data-a="last"></div><button class="imp" data-a="imp">${IC.img}手機<br>相簿</button></div><button class="shut" data-a="shut" aria-label="拍照"></button><div class="md"><button data-m="photo">照片</button><button data-m="video">錄影</button></div></div></div>`;
   document.body.appendChild(el);document.body.style.overflow='hidden';
   const q=s=>el.querySelector(s),video=q('video'),vf=q('.vf'),o1=q('.o1'),o2=q('.o2'),msg=q('.msg'),lvEl=q('.lv');
   const S={stream:null,track:null,caps:{},devices:[],facing:C.facing||'environment',zoom:1,hwZoom:false,torch:false,flash:C.flash||'off',mode:opt.mode||'photo',
@@ -251,6 +259,7 @@ async function open(opt={}){
     const s=Math.min(1,maxSide/Math.max(cw,ch)),c=document.createElement('canvas');c.width=Math.round(cw*s);c.height=Math.round(ch*s);const g=c.getContext('2d');
     if(S.facing==='user'){g.translate(c.width,0);g.scale(-1,1)}g.drawImage(video,sx,sy,cw,ch,0,0,c.width,c.height);return c}
   let saving=Promise.resolve();
+  function impPhone(){G.fromPhone(async n=>{if(!n)return;const p=G.lastImported;S.count+=n;const lastEl=q('.last');lastEl.innerHTML='<i>'+S.count+'</i>';if(p){S.last=p;lastEl.style.backgroundImage='url('+await G.thumb(p)+')'}})}
   async function shoot(){if(!S.track)return;
     const flashNow=S.flash==='on'&&S.caps.torch&&!S.torch;if(flashNow){await setTorch(true);await G.sleep(350)}
     const [max,qq]=G.QUAL[C.quality]||G.QUAL.std;const c=grabFrame(max);if(flashNow)setTorch(false);if(!c)return;
@@ -290,14 +299,15 @@ async function open(opt={}){
     if(a==='flash'){S.flash={off:'on',on:'torch',torch:'off'}[S.flash];C.flash=S.flash;G.save();await setTorch(S.flash==='torch');layout();return}
     if(a==='flip'){S.facing=S.facing==='user'?'environment':'user';C.facing=S.facing;S.lens='';G.save();await start();return}
     if(a==='wm'){const t=await G.pick('浮水印樣式',[...G.TPLS.map(([k,l])=>[k,l]),['_set','更多設定（欄位、大小、字型…）']],G.S.wm.tpl);if(t==='_set'){G.wmSettings&&G.wmSettings()}else if(t){G.S.wm.tpl=t;G.save();drawWM()}return}
-    if(a==='more'){const v=await G.pick('更多',[['proj','切換案場（'+(G.cur()?.name||'')+'）'],['quality','畫質：'+({high:'高畫質',std:'標準',save:'省空間'})[C.quality]],['hand','橫拍按鈕在：'+(C.hand==='l'?'左手邊':'右手邊')],['sound','快門聲：'+(C.sound?'開':'關')],['loc','重新定位'],['import','從相簿選照片加浮水印']]);
+    if(a==='more'){const v=await G.pick('更多',[['proj','切換案場（'+(G.cur()?.name||'')+'）'],['quality','畫質：'+({high:'高畫質',std:'標準',save:'省空間'})[C.quality]],['hand','橫拍按鈕在：'+(C.hand==='l'?'左手邊':'右手邊')],['sound','快門聲：'+(C.sound?'開':'關')],['loc','重新定位'],['import','從手機相簿加入照片']]);
       if(v==='proj'){await G.switchProject()}
       else if(v==='quality'){const qv=await G.pick('畫質',[['high','高畫質（檔案大）'],['std','標準（建議）'],['save','省空間']],C.quality);if(qv){C.quality=qv;G.save()}}
       else if(v==='hand'){C.hand=C.hand==='l'?'r':'l';G.save();layout()}
       else if(v==='sound'){C.sound=C.sound?0:1;G.save()}
       else if(v==='loc'){G.toast('定位中…');G.autoLocate(true)}
-      else if(v==='import'){pickFiles(async fs=>{await G.importPhotos(fs);})}
+      else if(v==='import'){impPhone()}
       return}
+    if(a==='imp')return impPhone();
     if(a==='last'){if(!S.last)return;await saving;G.album&&G.album.view&&G.album.view(S.last.id)}});
   /* 電腦鍵盤：空白鍵拍照 */
   const onKey=e=>{if(e.code==='Space'||e.key==='Enter'){if(document.querySelector('.ov'))return;e.preventDefault();q('.shut').click()}else if(e.key==='Escape'&&!document.querySelector('.ov'))close()};
@@ -344,7 +354,7 @@ G.page('home',async el=>{
     <button class="btn pri full big" id="hOpen">${IC.cam}開相機拍照</button>
     <div class="g3" style="margin:10px 0 14px">
       <button class="tile" id="hVid">${IC.video}錄影</button>
-      <button class="tile" id="hImp">${IC.img}相簿照片<small>批次加浮水印</small></button>
+      <button class="tile" id="hImp">${IC.img}手機相簿<small>選手機照片</small></button>
       <button class="tile" id="hScan">${IC.scan}掃描文件</button>
     </div>
     <div class="card">
@@ -360,7 +370,7 @@ G.page('home',async el=>{
   const $=s=>el.querySelector(s);
   $('#hOpen').onclick=()=>G.cam.open({onClose:()=>G.tab==='home'&&G.refresh()});
   $('#hVid').onclick=()=>G.cam.open({mode:'video'});
-  $('#hImp').onclick=()=>pickFiles(async fs=>{await G.importPhotos(fs);G.refresh()});
+  $('#hImp').onclick=()=>G.fromPhone();
   $('#hScan').onclick=()=>G.scan?G.scan.open():G.toast('掃描功能載入中');
   $('#hProj').onclick=async()=>{await G.switchProject();G.refresh()};
   if($('#hAll'))$('#hAll').onclick=()=>G.go('album');
