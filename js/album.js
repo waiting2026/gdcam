@@ -29,6 +29,7 @@ G.css(`
 .pv2 .vb canvas{max-width:100%;max-height:100%;display:block}
 .pv2 .info{padding:6px 14px;font-size:14px;color:rgba(255,255,255,.8);max-height:22vh;overflow:auto}
 .pv2 .info b{color:#fff}
+.pv2 .info .tbtn{background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.35);color:#fff;border-radius:10px;padding:6px 10px;font-size:16px;font-weight:800;cursor:pointer;margin-bottom:4px}
 .pv2 .vf{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
 .pv2 .vf button.k{flex-direction:column;gap:2px;font-size:13px;min-height:58px;padding:6px 2px;white-space:nowrap}
 .pv2 .vf svg{width:22px;height:22px}
@@ -105,15 +106,17 @@ async function shareMany(ps,withWM){const out=[];let n=0;for(const p of ps){G.bu
   const names=new Set();out.forEach((o,i)=>{let nm=o.name;while(names.has(nm))nm=nm.replace(/(\(\d+\))?\.jpg$/,'('+(i+1)+').jpg');names.add(nm);o.name=nm});
   await G.outMany(out,G.safeName(G.cur()?.name+'_照片_'+G.dkey(Date.now()))+'.zip')}
 /* 改資料（一張或多張） */
-async function editData(ps){const one=ps.length===1,f=one?ps[0].f:{},keys=G.fieldKeys().filter(([k])=>k!=='cat');
+const TS='width:100%;font-size:19px;padding:11px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink)';
+async function editData(ps){const one=ps.length===1,f=one?ps[0].f:{},keys=G.fieldKeys().filter(([k])=>k!=='cat'&&k!=='_t');
   const o=G.sheet('<h3>'+(one?'修改照片資料':'批次修改 '+ps.length+' 張')+'</h3>'+(one?'':'<p class="hint">空白的欄位不會改。</p>')+
     keys.map(([k,l])=>'<label class="l">'+esc(l)+'</label><input type="text" data-k="'+k+'" value="'+esc(one?(k.startsWith('c_')?(f.custom||{})[k]:f[k])||'':'')+'" list="dl_'+k+'">'+'<datalist id="dl_'+k+'">'+(G.S.lists[k]||[]).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>').join('')+
-    (one?'<label class="l">拍攝時間</label><input type="datetime-local" data-k="_t" value="'+new Date(ps[0].t-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)+'" style="width:100%;font-size:17px;padding:11px;border:1.5px solid var(--line);border-radius:12px;background:var(--field)">':'')+
+    '<label class="l">浮水印日期'+(one?'':'（空白＝不改）')+'</label><input type="date" data-k="_d" value="'+(one?G.dStr(ps[0].t):'')+'" style="'+TS+'">'+
+    '<label class="l">浮水印時間'+(one?'':'（空白＝不改）')+'</label><input type="time" data-k="_h" value="'+(one?G.tStr(ps[0].t):'')+'" style="'+TS+'">'+
     '<div class="g2" style="margin-top:16px"><button class="btn line" data-a="0">取消</button><button class="btn pri" data-a="1">儲存</button></div>');
   return new Promise(res=>{o.querySelector('[data-a="0"]').onclick=()=>{o.remove();res(false)};
     o.querySelector('[data-a="1"]').onclick=async()=>{const vals={};o.querySelectorAll('[data-k]').forEach(i=>vals[i.dataset.k]=i.value.trim());o.remove();
       for(const p of ps){for(const [k] of keys){const v=vals[k];if(!one&&!v)continue;if(k.startsWith('c_')){p.f.custom=p.f.custom||{};p.f.custom[k]=v}else p.f[k]=v}
-        if(one&&vals._t){const t=new Date(vals._t).getTime();if(t)p.t=t}p.v=(p.v||0)+1;await G.db.put('p',p)}
+        if(vals._d||vals._h)p.t=G.applyDT(p.t,vals._d,vals._h);p.v=(p.v||0)+1;await G.db.put('p',p)}
       G.remember(vals);G.toast('已儲存');res(true)}})}
 
 /* ---------- 單張檢視 ---------- */
@@ -128,7 +131,7 @@ async function view(id,ids){
     const grp=p.grp?(await G.photos()).filter(x=>x.grp===p.grp):[];
     v.innerHTML='<div class="vh"><button data-a="x">← 返回</button><span class="n">'+(i+1)+'／'+ids.length+'</span><button data-a="prev" aria-label="上一張">‹</button><button data-a="next" aria-label="下一張">›</button></div>'+
       '<div class="vb"><canvas></canvas></div>'+
-      '<div class="info"><b>'+G.fD(p.t)+' '+G.fTime(p.t)+'</b>　'+esc(pname(p.pid))+'<br>'+esc([p.f.building,p.f.area,p.f.item,p.f.work].filter(Boolean).join('・'))+(p.f.note?'<br>備註：'+esc(p.f.note):'')+
+      '<div class="info"><button type="button" class="tbtn" data-a="time">🕒 '+G.fD(p.t)+' '+G.fTime(p.t)+' ✎</button>　'+esc(pname(p.pid))+'<br>'+esc([p.f.building,p.f.area,p.f.item,p.f.work].filter(Boolean).join('・'))+(p.f.note?'<br>備註：'+esc(p.f.note):'')+
       (p.f.cat==='缺失'?'<br><span class="pill '+(grp.some(x=>x.f.stage==='改善後')?'ok':'red')+'">缺失・'+esc(p.f.stage||'改善前')+'</span>　同一缺失共 '+grp.length+' 張':'')+'</div>'+
       '<div class="vf">'+[['mark',IC.edit,'標註'],['data',IC.edit,'改資料'],['rot','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></svg>','旋轉'],['crop','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 2v16h16M2 6h16v16"/></svg>','裁切'],
         ['share',IC.share,'分享'],['raw',IC.img,'存原圖'],['wmt',IC.img,p.nowm?'加浮水印':'拿掉浮水印'],[p.f.cat==='缺失'?'fix':'cat',IC.cam,p.f.cat==='缺失'?'拍改善後':'設為缺失'],['del',IC.trash,'刪除']].map(b=>'<button class="k" data-a="'+b[0]+'">'+b[1]+b[2]+'</button>').join('')+'</div>';
@@ -139,6 +142,7 @@ async function view(id,ids){
       if(a==='x')return close();if(a==='prev')return go(-1);if(a==='next')return go(1);
       if(a==='mark'){if(await annotate(p))draw();return}
       if(a==='data'){if(await editData([p]))draw();return}
+      if(a==='time'){const r=await G.pickTime({title:'修改浮水印時間',t:p.t});if(!r||r==='now')return;p.t=G.applyDT(p.t,r.date,r.time);p.v=(p.v||0)+1;await G.db.put('p',p);G.toast('時間已修改');return draw()}
       if(a==='wmt'){p.nowm=p.nowm?0:1;p.v=(p.v||0)+1;await G.db.put('p',p);G.toast(p.nowm?'這張不顯示浮水印':'已加上浮水印');return draw()}
       if(a==='rot'){p.rot=((p.rot||0)+90)%360;p.marks=[];p.v=(p.v||0)+1;await G.db.put('p',p);if((await G.photos()).length)draw();return}
       if(a==='crop'){const r=await G.pick('裁切比例',[['','原始（不裁）'],['4:3','4:3'],['3:4','3:4'],['1:1','1:1'],['16:9','16:9'],['9:16','9:16']]);if(r==null)return;

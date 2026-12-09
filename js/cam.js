@@ -71,10 +71,12 @@ G.css(`
 `);
 
 /* ---------- 欄位編輯（相機和首頁共用） ---------- */
-const FK=[['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
+const FK=[['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['_t','時間'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
 G.fieldKeys=()=>[...FK,...(G.S.wm.custom||[]).map(c=>[c.id,c.label])];
-G.fieldVal=k=>{const F=G.S.F;if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
+G.fieldVal=k=>{const F=G.S.F;if(k==='_t')return G.tmText(F.tm);if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
 G.editField=async k=>{const F=G.S.F,lab=Object.fromEntries(G.fieldKeys())[k];
+  if(k==='_t'){const tm=F.tm||{};const r=await G.pickTime({title:'浮水印時間',cam:1,t:tm.date?G.applyDT(Date.now(),tm.date,tm.time):Date.now(),keepTime:!tm.time});if(r==null)return false;
+    if(r==='now'||(!r.date&&!r.time))delete F.tm;else F.tm=r;G.save();G.emit('fields');G.toast(F.tm?'之後拍的照片都用指定時間':'已改回現在時間');return true}
   if(k==='cat'){const c=await G.pick('類別',G.CATS.map(x=>[x,x]),F.cat);if(c==null)return false;F.cat=c;
     if(c==='缺失'){const s=await G.pick('缺失階段',[['改善前','改善前（發現缺失）'],['改善中','改善中'],['改善後','改善後']],F.stage||'改善前');F.stage=s||'改善前'}else F.stage='';G.save();G.emit('fields');return true}
   if(k==='weather'){const v=await G.input('天氣',{value:F.weather,list:['晴','多雲','陰','雨','大雨','陣雨','雷雨']});if(v==null)return false;F.weather=v;G.save();G.emit('fields');return true}
@@ -83,6 +85,29 @@ G.editField=async k=>{const F=G.S.F,lab=Object.fromEntries(G.fieldKeys())[k];
   if(k.startsWith('c_')){F.custom=F.custom||{};F.custom[k]=v;if(v){G.S.lists[k]=[v,...(G.S.lists[k]||[]).filter(x=>x!==v)].slice(0,20)}}else F[k]=v;
   if(k==='loc')F.locManual=1;
   G.save();G.emit('fields');return true};
+
+/* ---------- 浮水印時間 ---------- */
+const pad=n=>String(n).padStart(2,'0');
+G.dStr=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+G.tStr=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+/* 把時間 t 的日期／時分換掉（空白就保留原本的） */
+G.applyDT=(t,date,time)=>{const o=new Date(t);let y=o.getFullYear(),m=o.getMonth()+1,d=o.getDate(),h=o.getHours(),mi=o.getMinutes();
+  if(date)[y,m,d]=date.split('-').map(Number);if(time)[h,mi]=time.split(':').map(Number);return new Date(y,m-1,d,h,mi,o.getSeconds(),o.getMilliseconds()).getTime()};
+/* 拍照用的時間：有指定就用指定的 */
+G.shotTime=(now=Date.now())=>{const tm=G.S.F.tm;return tm&&(tm.date||tm.time)?G.applyDT(now,tm.date,tm.time):now};
+G.tmText=tm=>{if(!tm||!(tm.date||tm.time))return '現在時間';return '指定 '+(tm.date?tm.date.slice(5).replace('-','/')+' ':'')+(tm.time||'')};
+const IS='width:100%;font-size:19px;padding:11px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink)';
+/* 時間選擇：回傳 null（取消）、'now'、或 {date,time} */
+G.pickTime=(o={})=>new Promise(res=>{let done=false;const fin=v=>{if(done)return;done=true;s.remove();res(v)};const t=o.t||Date.now();
+  const s=G.sheet('<h3>'+esc(o.title||'修改時間')+'</h3>'+
+    (o.multi?'<p class="hint">一次改 '+o.n+' 張。「時間」空白＝每張保留原本的幾點幾分，只改日期。</p>':o.cam?'<p class="hint">設定後，之後拍的照片都用這個日期／時間，直到按「改回現在時間」。「時間」空白＝幾點幾分照實際，只改日期。</p>':'')+
+    '<label class="l">日期</label><input type="date" data-k="d" value="'+(o.multi?'':G.dStr(t))+'" style="'+IS+'">'+
+    '<label class="l">時間（幾點幾分）</label><input type="time" data-k="t" value="'+(o.multi||o.keepTime?'':G.tStr(t))+'" style="'+IS+'">'+
+    (o.cam?'<button class="btn line full" type="button" data-a="now" style="margin-top:14px">改回現在時間（自動）</button>':'')+
+    '<div class="g2" style="margin-top:14px"><button class="btn line" type="button" data-a="0">取消</button><button class="btn pri" type="button" data-a="1">好</button></div>',{onClose:()=>fin(null)});
+  s.querySelector('[data-a="0"]').onclick=()=>fin(null);
+  s.querySelector('[data-a=now]')?.addEventListener('click',()=>fin('now'));
+  s.querySelector('[data-a="1"]').onclick=()=>{const d=s.querySelector('[data-k=d]').value,tt=s.querySelector('[data-k=t]').value;if(!o.cam&&!d&&!tt){G.toast('請選日期或時間');return}fin({date:d,time:tt})}});
 
 /* ---------- 定位＋天氣 ---------- */
 let locBusy=false;
@@ -183,11 +208,11 @@ async function open(opt={}){
   }
   /* ---- 浮水印預覽 ---- */
   function drawWM(){const g=o1.getContext('2d');g.clearRect(0,0,o1.width,o1.height);const f=G.fieldsNow();if(opt.grp){f.cat='缺失';f.stage=opt.stage||'改善後'}
-    S.wmRect=G.drawWM(g,o1.width,o1.height,f,Date.now(),G.S.wm);const u=Math.min(o1.width,o1.height)/100*(G.S.wm.size||1);S.m=2.2*u}
+    S.wmRect=G.drawWM(g,o1.width,o1.height,f,G.shotTime(),G.S.wm);const u=Math.min(o1.width,o1.height)/100*(G.S.wm.size||1);S.m=2.2*u}
   const wmTimer=setInterval(drawWM,15000);
   const onF=()=>{if(CAM){drawWM();drawFields()}};G.on('fields',onF);G.on('logo',onF);
   /* ---- 欄位列 ---- */
-  function drawFields(){const fs=q('.fs');fs.innerHTML=G.fieldKeys().map(([k,l])=>{const v=G.fieldVal(k);return '<button type="button" data-k="'+k+'" class="'+(v?'':'emp')+'"><b>'+esc(l)+'</b><span>'+esc(v||'點一下輸入')+'</span></button>'}).join('');
+  function drawFields(){const fs=q('.fs');let tw=q('.tmw');if(G.S.F.tm){if(!tw){tw=document.createElement('div');tw.className='ban tmw';tw.style.top=(opt.grp?84:44)+'px';tw.style.background='rgba(180,90,0,.92)';q('.stage').appendChild(tw)}tw.textContent='⚠ 用指定時間：'+G.tmText(G.S.F.tm).replace('指定 ','')}else tw?.remove();fs.innerHTML=G.fieldKeys().map(([k,l])=>{const v=G.fieldVal(k);return '<button type="button" data-k="'+k+'" class="'+(v?'':'emp')+'"><b>'+esc(l)+'</b><span>'+esc(v||'點一下輸入')+'</span></button>'}).join('');
     fs.querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{if(b.dataset.k==='loc'&&!G.S.F.loc){G.toast('定位中…');await G.autoLocate(true);return}await G.editField(b.dataset.k)})}
   /* ---- 縮放／鏡頭 ---- */
   function lensList(){const back=S.devices.filter(d=>!/front|前/i.test(d.label));const L=[];
@@ -264,7 +289,7 @@ async function open(opt={}){
     const flashNow=S.flash==='on'&&S.caps.torch&&!S.torch;if(flashNow){await setTorch(true);await G.sleep(350)}
     const [max,qq]=G.QUAL[C.quality]||G.QUAL.std;const c=grabFrame(max);if(flashNow)setTorch(false);if(!c)return;
     click();const fl=q('.flash');fl.classList.add('go');requestAnimationFrame(()=>requestAnimationFrame(()=>fl.classList.remove('go')));
-    const t=Date.now(),extra=opt.grp?{grp:opt.grp,f:{cat:'缺失',stage:opt.stage||'改善後'}}:{};
+    const t=G.shotTime(),extra=opt.grp?{grp:opt.grp,f:{cat:'缺失',stage:opt.stage||'改善後'}}:{};
     if(S.count===0)G.remember(G.S.F);
     S.count++;const lastEl=q('.last');lastEl.innerHTML='<i>'+S.count+'</i>';
     saving=saving.then(async()=>{try{const b=await G.canvasBlob(c,qq);const p=await G.newPhoto(b,c.width,c.height,t,extra);S.last=p;lastEl.style.backgroundImage='url('+await G.thumb(p)+')'}
@@ -277,12 +302,12 @@ async function open(opt={}){
     const VW=video.videoWidth,VH=video.videoHeight,r=rv(C.ratio||'4:3');let cw=VW,ch=VW/r;if(ch>VH){ch=VH;cw=VH*r}const s=Math.min(1,1280/Math.max(cw,ch));
     const cv=document.createElement('canvas');cv.width=Math.round(cw*s)&~1;cv.height=Math.round(ch*s)&~1;const g=cv.getContext('2d');
     const f=G.fieldsNow(),t0=Date.now(),wm=JSON.parse(JSON.stringify(G.S.wm));let alive=true;
-    const draw=()=>{if(!alive)return;const z=S.hwZoom?1:Math.max(1,S.zoom),w=cw/z,h=ch/z;g.save();if(S.facing==='user'){g.translate(cv.width,0);g.scale(-1,1)}g.drawImage(video,(VW-w)/2,(VH-h)/2,w,h,0,0,cv.width,cv.height);g.restore();G.drawWM(g,cv.width,cv.height,f,Date.now(),wm);requestAnimationFrame(draw)};draw();
+    const draw=()=>{if(!alive)return;const z=S.hwZoom?1:Math.max(1,S.zoom),w=cw/z,h=ch/z;g.save();if(S.facing==='user'){g.translate(cv.width,0);g.scale(-1,1)}g.drawImage(video,(VW-w)/2,(VH-h)/2,w,h,0,0,cv.width,cv.height);g.restore();G.drawWM(g,cv.width,cv.height,f,G.shotTime(),wm);requestAnimationFrame(draw)};draw();
     const ms=cv.captureStream(30);if(aud)aud.getAudioTracks().forEach(tk=>ms.addTrack(tk));
     let mr;try{mr=mime?new MediaRecorder(ms,{mimeType:mime,videoBitsPerSecond:4e6}):new MediaRecorder(ms)}catch(e){mr=new MediaRecorder(ms)}
     const chunks=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
     S.rec={mr,t0,stop:async()=>{alive=false;await new Promise(res=>{mr.onstop=res;mr.stop()});aud&&aud.getTracks().forEach(tk=>tk.stop());
-      const type=mr.mimeType||mime||'video/webm',blob=new Blob(chunks,{type}),rec={id:G.uid(),t:t0,pid:f.pid,blob,mime:type,dur:(Date.now()-t0)/1000,f,wm,name:'錄影 '+G.fDT(t0)};
+      const type=mr.mimeType||mime||'video/webm',blob=new Blob(chunks,{type}),rec={id:G.uid(),t:G.shotTime(t0),pid:f.pid,blob,mime:type,dur:(Date.now()-t0)/1000,f,wm,name:'錄影 '+G.fDT(G.shotTime(t0))};
       try{if(G.video&&G.video.makeThumb){const m=await G.video.makeThumb(blob);rec.thumb=m.thumb;rec.dur=m.dur||rec.dur}else rec.thumb=await G.canvasBlob(cv,.8)}catch(e){}
       try{if(G.video&&G.video.save)await G.video.save(rec);else await G.db.put('v',rec);G.toast('影片已存（'+fmtDur(rec.dur)+'）')}catch(e){G.toast('影片存檔失敗：'+e.message)}}};
     mr.start(1000);q('.rect').classList.add('on');q('.shut').classList.add('rec')}
@@ -378,7 +403,7 @@ G.page('home',async el=>{
     $('#hTpl').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{if(b.dataset.t==='_set')return G.wmSettings&&G.wmSettings();G.S.wm.tpl=b.dataset.t;G.save();tpl();pv()})};
   const fl=()=>{$('#hFl').innerHTML=G.fieldKeys().map(([k,l])=>{const v=G.fieldVal(k);return '<button type="button" data-k="'+k+'" class="'+(v?'':'emp')+'"><b>'+esc(l)+'</b><span>'+esc(v||'點一下輸入')+'</span></button>'}).join('');
     $('#hFl').querySelectorAll('[data-k]').forEach(b=>b.onclick=async()=>{if(b.dataset.k==='loc'&&!G.S.F.loc){G.toast('定位中…');await G.autoLocate(true);return}await G.editField(b.dataset.k)})};
-  let pvT=0;const pv=async()=>{const c=$('#hPv');if(!c)return;const last=ph[0];const im=last?await G.imgOf(last):await sampleImg();G.paint(c,im,{f:G.fieldsNow(),t:Date.now(),marks:[],wm:G.S.wm,crop:last?.crop,rot:last?.rot},1200)};
+  let pvT=0;const pv=async()=>{const c=$('#hPv');if(!c)return;const last=ph[0];const im=last?await G.imgOf(last):await sampleImg();G.paint(c,im,{f:G.fieldsNow(),t:G.shotTime(),marks:[],wm:G.S.wm,crop:last?.crop,rot:last?.rot},1200)};
   tpl();fl();pv();
   const onF=()=>{if(!document.body.contains(el)||G.tab!=='home')return;fl();clearTimeout(pvT);pvT=setTimeout(pv,120)};
   if(!el._bound){el._bound=1;G.on('fields',()=>el._onF&&el._onF());G.on('logo',()=>el._onF&&el._onF());G.on('project',()=>G.tab==='home'&&G.refresh());G.on('wm',()=>el._onF&&el._onF())}
