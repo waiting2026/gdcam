@@ -147,15 +147,17 @@ G.exifTime=async file=>{try{const b=new DataView(await file.slice(0,131072).arra
     if((mk&0xFF00)!==0xFF00)break;o+=2+len}}catch(e){}return 0};
 
 /* ---------- 新照片 ---------- */
-G.newPhoto=async(blob,w,h,t,extra={})=>{const f=G.fieldsNow();Object.assign(f,extra.f||{});
+G.newPhoto=async(blob,w,h,t,extra={})=>{const f={...(extra.fields||G.fieldsNow()),...extra.f};
   let grp=extra.grp||'';if(f.cat==='缺失'){if(!f.stage)f.stage='改善前';if(!grp)grp=G.uid()}
-  const p={id:G.uid(),t,pid:f.pid,blob,w,h,f,wm:JSON.parse(JSON.stringify(G.S.wm)),marks:[],rot:0,v:0,grp};
+  const p={id:G.uid(),t,pid:f.pid,blob,w,h,f,wm:extra.wm??JSON.parse(JSON.stringify(G.S.wm)),marks:[],rot:0,v:0,grp};
+  if(extra.nowm)p.nowm=1;
+  if(!await G.dbReady)throw new Error('瀏覽器無法儲存照片，請使用手機內建相機');
   await G.db.put('p',p);return p};
 /* 相簿照片批次加浮水印 */
 G.importPhotos=async(files,opt={})=>{files=[...files].filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|webp)$/i.test(f.name));if(!files.length)return 0;
-  const [max,q]=G.QUAL[G.S.cam.quality]||G.QUAL.std;G.remember(G.S.F);let n=0,bad=0;const nowm=!!opt.nowm;
-  for(const file of files){G.busy((nowm?'加入照片中 ':'照片加浮水印中 ')+(n+1)+'／'+files.length);try{const t=(await G.exifTime(file))||file.lastModified||Date.now();const b=await G.shrink(file,max,q);const im=await G.blobImg(b);const p=await G.newPhoto(b,im.width,im.height,t);if(nowm){p.nowm=1;await G.db.put('p',p)}G.lastImported=p;n++}catch(e){bad++}}
-  G.busy(false);G.toast((nowm?'已加入 ':'已加浮水印 ')+n+' 張'+(bad?'，'+bad+' 張讀不到':''));return n};
+  const [max,q]=G.QUAL[G.S.cam.quality]||G.QUAL.std;G.remember(G.S.F);let n=0,bad=0;const nowm=!!opt.nowm,fields=G.fieldsNow(),wm=JSON.parse(JSON.stringify(G.S.wm));
+  for(const file of files){G.busy((nowm?'加入照片中 ':'照片加浮水印中 ')+(n+1)+'／'+files.length);try{const t=(await G.exifTime(file))||file.lastModified||Date.now();const b=await G.shrink(file,max,q);const im=await G.blobImg(b);const p=await G.newPhoto(b,im.width,im.height,t,{fields,wm,nowm});G.lastImported=p;n++}catch(e){bad++}}
+  G.busy(false);G.toast((nowm?'已加入 ':'已加浮水印 ')+n+' 張'+(bad?'，'+bad+' 張未儲存':''));return n};
 /* 從手機相簿加入：選照片 → 問要不要加浮水印 */
 G.fromPhone=cb=>pickFiles(async fs=>{if(!fs.length)return;
   const v=await G.pick('已選 '+fs.length+' 張，要加浮水印嗎？',[['wm','加浮水印（用目前案場的資料）'],['raw','不加，照原樣放進來']],'wm');if(!v)return;
@@ -304,18 +306,28 @@ async function open(opt={}){
     let cw=VW,ch=VW/r;if(ch>VH){ch=VH;cw=VH*r}const z=S.hwZoom?1:Math.max(1,S.zoom);cw/=z;ch/=z;const sx=(VW-cw)/2,sy=(VH-ch)/2;
     const s=Math.min(1,maxSide/Math.max(cw,ch)),c=document.createElement('canvas');c.width=Math.round(cw*s);c.height=Math.round(ch*s);const g=c.getContext('2d');
     if(S.facing==='user'){g.translate(c.width,0);g.scale(-1,1)}g.drawImage(video,sx,sy,cw,ch,0,0,c.width,c.height);return c}
-  let saving=Promise.resolve();
-  function impPhone(){G.fromPhone(async n=>{if(!n)return;const p=G.lastImported;S.count+=n;const lastEl=q('.last');lastEl.innerHTML='<i>'+S.count+'</i>';if(p){S.last=p;lastEl.style.backgroundImage='url('+await G.thumb(p)+')'}})}
-  async function shoot(){if(!S.track)return;
-    const flashNow=S.flash==='on'&&S.caps.torch&&!S.torch;if(flashNow){await setTorch(true);await G.sleep(350)}
-    const [max,qq]=G.QUAL[C.quality]||G.QUAL.std;const c=grabFrame(max);if(flashNow)setTorch(false);if(!c)return;
-    click();const fl=q('.flash');fl.classList.add('go');requestAnimationFrame(()=>requestAnimationFrame(()=>fl.classList.remove('go')));
-    const t=G.shotTime(),extra=opt.grp?{grp:opt.grp,f:{cat:'缺失',stage:opt.stage||'改善後'}}:{};
-    if(S.count===0)G.remember(G.S.F);
-    S.count++;const lastEl=q('.last');lastEl.innerHTML='<i>'+S.count+'</i>';
-    saving=saving.then(async()=>{try{const b=await G.canvasBlob(c,qq);const p=await G.newPhoto(b,c.width,c.height,t,extra);S.last=p;lastEl.style.backgroundImage='url('+await G.thumb(p)+')'}
-      catch(e){G.toast('存檔失敗：'+(e.message||e)+'（空間可能不夠）')}});
-    if(opt.once){await saving;close()}}
+  let saving=Promise.resolve(),taking=false,closing=false;
+  function showSaved(n,p){S.count+=n;const lastEl=q('.last');lastEl.innerHTML='<i>'+S.count+'</i>';
+    if(!p)return;S.last=p;lastEl.style.backgroundImage='';
+    G.thumb(p).then(url=>{if(S.last===p)lastEl.style.backgroundImage='url('+url+')'}).catch(()=>{})}
+  function impPhone(){G.fromPhone(n=>{if(n&&!closing)showSaved(n,G.lastImported)})}
+  async function shoot(){if(!S.track||closing||taking)return;
+    taking=true;
+    try{
+      const flashNow=S.flash==='on'&&S.caps.torch&&!S.torch;let c;
+      const [max,qq]=G.QUAL[C.quality]||G.QUAL.std;
+      try{if(flashNow){await setTorch(true);await G.sleep(350)}
+        if(!closing)c=grabFrame(max)
+      }finally{if(flashNow)void setTorch(false)}
+      if(!c)return;
+      click();const fl=q('.flash');fl.classList.add('go');requestAnimationFrame(()=>requestAnimationFrame(()=>fl.classList.remove('go')));
+      const t=G.shotTime(),extra={fields:G.fieldsNow(),wm:JSON.parse(JSON.stringify(G.S.wm)),grp:opt.grp,
+        f:opt.grp?{cat:'缺失',stage:opt.stage||'改善後'}:{}};
+      if(S.count===0)G.remember(extra.fields);
+      saving=saving.then(async()=>{try{const b=await G.canvasBlob(c,qq);const p=await G.newPhoto(b,c.width,c.height,t,extra);showSaved(1,p);return true}
+        catch(e){G.toast(e?.name==='QuotaExceededError'?'照片未儲存：空間不足，請先匯出舊照片':'照片未儲存：'+(e?.message||'請再試一次'));return false}});
+      if(opt.once&&await saving)await close()
+    }finally{taking=false}}
   /* ---- 錄影（含浮水印） ---- */
   async function recStart(){if(!S.track)return;const mime=(G.video&&G.video.pickMime)?G.video.pickMime():(['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'');
     if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){G.toast('這支手機的瀏覽器不支援錄影加浮水印');return}
@@ -361,7 +373,7 @@ async function open(opt={}){
   const onRs=()=>setTimeout(layout,250);window.addEventListener('resize',onRs);
   const onVis=()=>{if(document.hidden){if(S.rec)recStop();stopStream()}else if(CAM&&!S.stream)start(C.lens&&S.deviceId?S.deviceId:undefined)};document.addEventListener('visibilitychange',onVis);
 
-  async function close(){if(S.rec)await recStop();await saving;cancelAnimationFrame(raf);clearInterval(wmTimer);stopStream();window.removeEventListener('deviceorientation',onOri);
+  async function close(){if(closing)return;closing=true;if(S.rec)await recStop();await saving;cancelAnimationFrame(raf);clearInterval(wmTimer);stopStream();window.removeEventListener('deviceorientation',onOri);
     document.removeEventListener('keydown',onKey);window.removeEventListener('resize',onRs);document.removeEventListener('visibilitychange',onVis);
     G.off('fields',onF);G.off('logo',onF);el.remove();if(!document.querySelector('.fpage'))document.body.style.overflow='';CAM=null;G.save();G.emit('camclose',{count:S.count});opt.onClose&&opt.onClose(S.count)}
   CAM.close=close;
