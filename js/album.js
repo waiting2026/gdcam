@@ -109,7 +109,7 @@ async function shareMany(ps,withWM){const out=[];let n=0;for(const p of ps){G.bu
 const TS='width:100%;font-size:19px;padding:11px;border:1.5px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink)';
 async function editData(ps){const one=ps.length===1,f=one?ps[0].f:{},keys=G.fieldKeys().filter(([k])=>k!=='cat'&&k!=='_t');
   const o=G.sheet('<h3>'+(one?'修改照片資料':'批次修改 '+ps.length+' 張')+'</h3>'+(one?'':'<p class="hint">空白的欄位不會改。</p>')+
-    keys.map(([k,l])=>'<label class="l">'+esc(l)+'</label><input type="text" data-k="'+k+'" value="'+esc(one?(k.startsWith('c_')?(f.custom||{})[k]:f[k])||'':'')+'" list="dl_'+k+'">'+'<datalist id="dl_'+k+'">'+(G.S.lists[k]||[]).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>').join('')+
+    keys.map(([k,l])=>'<label class="l">'+esc(l)+'</label><input type="text" data-k="'+k+'" value="'+esc(one?(k.startsWith('c_')?(f.custom||{})[k]:f[k])||'':'')+'" list="dl_'+k+'">'+'<datalist id="dl_'+k+'">'+(k==='company'?G.S.companies.map(c=>c.name):G.S.lists[k]||[]).map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>').join('')+
     '<label class="l">浮水印日期'+(one?'':'（空白＝不改）')+'</label><input type="date" data-k="_d" value="'+(one?G.dStr(ps[0].t):'')+'" style="'+TS+'">'+
     '<label class="l">浮水印時間'+(one?'':'（空白＝不改）')+'</label><input type="time" data-k="_h" value="'+(one?G.tStr(ps[0].t):'')+'" style="'+TS+'">'+
     '<div class="g2" style="margin-top:16px"><button class="btn line" data-a="0">取消</button><button class="btn pri" data-a="1">儲存</button></div>');

@@ -71,10 +71,17 @@ G.css(`
 `);
 
 /* ---------- 欄位編輯（相機和首頁共用） ---------- */
-const FK=[['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['_t','時間'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
+const FK=[['company','公司名稱'],['area','工作區域'],['work','工作內容'],['note','備註'],['cat','類別'],['_t','時間'],['item','工項'],['building','棟別'],['contractor','廠商'],['loc','地點'],['weather','天氣'],['by','拍攝人']];
 G.fieldKeys=()=>[...FK,...(G.S.wm.custom||[]).map(c=>[c.id,c.label])];
-G.fieldVal=k=>{const F=G.S.F;if(k==='_t')return G.tmText(F.tm);if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
+G.fieldVal=k=>{const F=G.S.F;if(k==='company')return G.comp(G.cur()?.cid)?.name||'';if(k==='_t')return G.tmText(F.tm);if(k==='cat')return (F.cat||'')+(F.stage?'・'+F.stage:'');if(k.startsWith('c_'))return (F.custom||{})[k]||'';return F[k]||''};
 G.editField=async k=>{const F=G.S.F,lab=Object.fromEntries(G.fieldKeys())[k];
+  if(k==='company'){const P=G.cur(),c=G.comp(P?.cid);if(!P||!c)return false;const others=G.S.companies.filter(x=>x.id!==c.id).map(x=>x.name);
+    const v=await G.input('公司名稱（浮水印上那行）',{value:c.name,list:others,clear:false});if(v==null)return false;if(!v){G.toast('公司名稱不能空白');return false}
+    const ex=G.S.companies.find(x=>x.name===v);if(ex){P.cid=ex.id;c.name===v||G.toast('這個案場改用「'+v+'」')}else{c.name=v;G.toast('公司名稱已改成「'+v+'」')}
+    const nc=G.comp(P.cid);G.save();G.emit('fields');
+    const ps=(await G.photos()).filter(p=>p.pid===P.id&&(p.f.company!==nc.name||p.f.logo!==nc.logo));
+    if(ps.length&&await G.ask('這個案場有 '+ps.length+' 張舊照片，要一起改成「'+nc.name+'」嗎？','一起改')){for(const p of ps){p.f.company=nc.name;p.f.logo=nc.logo;p.v=(p.v||0)+1;await G.db.put('p',p)}G.toast('已更新 '+ps.length+' 張')}
+    return true}
   if(k==='_t'){const tm=F.tm||{};const r=await G.pickTime({title:'浮水印時間',cam:1,t:tm.date?G.applyDT(Date.now(),tm.date,tm.time):Date.now(),keepTime:!tm.time});if(r==null)return false;
     if(r==='now'||(!r.date&&!r.time))delete F.tm;else F.tm=r;G.save();G.emit('fields');G.toast(F.tm?'之後拍的照片都用指定時間':'已改回現在時間');return true}
   if(k==='cat'){const c=await G.pick('類別',G.CATS.map(x=>[x,x]),F.cat);if(c==null)return false;F.cat=c;
