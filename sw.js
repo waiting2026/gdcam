@@ -1,5 +1,5 @@
 /* 工地相機 V2：離線快取。改版時把 VER 改掉 */
-const VER='gdcam-v2-005';
+const VER='gdcam-v2-006';
 const FILES=['./','index.html','css/app.css','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/icon-180.png',
   'js/core.js','js/office.js','js/wm.js','js/cam.js','js/album.js','js/report.js','js/scan.js','js/video.js','js/tools.js','js/settings.js','js/main.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VER).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
